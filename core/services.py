@@ -69,7 +69,7 @@ def recalculate_ledgers(line, year_month):
             ).first()
             rec.last_balance = prev.closing_qty if prev else 0
             rec.closing_qty = (
-                rec.last_balance
+                (rec.last_balance or 0)
                 + (rec.total_in or 0)
                 - (rec.total_out or 0)
                 - (rec.total_return or 0)
@@ -210,33 +210,64 @@ def delete_ledger_details_by_condition(year_month, remark, updated_at, password,
     return len(details)
 
 def get_ledger_records(line, year_month, keyword=""):
+    """
+    合并当月台账 + 上月有结余但本月无流水的料号。
+    确保 12 月无领/发/退/损记录的物料也能显示上月结余并导出。
+    """
     with get_db() as db:
-        q = db.query(MaterialLedger).filter_by(line=line, year_month=year_month)
+        curr_q = db.query(MaterialLedger).filter_by(line=line, year_month=year_month)
         if keyword:
-            q = q.filter(MaterialLedger.part_number.contains(keyword))
-        records = q.order_by(MaterialLedger.id.asc()).all()
+            curr_q = curr_q.filter(MaterialLedger.part_number.contains(keyword))
+        curr_records = curr_q.order_by(MaterialLedger.id.asc()).all()
+        curr_map = {r.part_number: r for r in curr_records}
+
+        prev_ym = prev_year_month(year_month)
+        prev_q = db.query(MaterialLedger).filter_by(line=line, year_month=prev_ym)
+        if keyword:
+            prev_q = prev_q.filter(MaterialLedger.part_number.contains(keyword))
+        prev_records = prev_q.order_by(MaterialLedger.id.asc()).all()
+
+        # 名称按料号优先取 Part
+        def get_name(pn, fallback=""):
+            p = db.query(Part).filter_by(part_number=pn).first()
+            return (p.part_name if p and p.part_name else fallback)
+
         rows = []
-        if records:
-            for idx, r in enumerate(records, start=1):
-                rows.append({
-                    "seq": idx, "line_name": r.line, "id": r.id,
-                    "pn": r.part_number, "name": r.part_name,
-                    "last": r.last_balance, "out": r.total_out, "in": r.total_in,
-                    "ret": r.total_return, "loss": r.total_loss, "close": r.closing_qty,
-                })
-        else:
-            prev_ym = prev_year_month(year_month)
-            prev_records = db.query(MaterialLedger).filter_by(line=line, year_month=prev_ym).all()
-            if keyword:
-                prev_records = [r for r in prev_records if keyword in r.part_number]
-            for idx, r in enumerate(prev_records, start=1):
-                rows.append({
-                    "seq": idx, "line_name": r.line, "id": f"carry_{r.id}",
-                    "pn": r.part_number, "name": r.part_name,
-                    "last": r.closing_qty, "out": 0, "in": 0,
-                    "ret": 0, "loss": 0, "close": r.closing_qty,
-                })
+        seen = set()
+
+        # 先放当月有记录的
+        for r in curr_records:
+            seen.add(r.part_number)
+            name = get_name(r.part_number, r.part_name or "")
+            rows.append({
+                "seq": 0, "line_name": r.line, "id": r.id,
+                "pn": r.part_number, "name": name,
+                "last": r.last_balance or 0, "out": r.total_out or 0,
+                "in": r.total_in or 0, "ret": r.total_return or 0,
+                "loss": r.total_loss or 0, "close": r.closing_qty or 0,
+            })
+
+        # 再补上月有、当月无记录的（结转期初）
+        for r in prev_records:
+            if r.part_number in seen:
+                continue
+            seen.add(r.part_number)
+            name = get_name(r.part_number, r.part_name or "")
+            close = r.closing_qty or 0
+            rows.append({
+                "seq": 0, "line_name": r.line, "id": f"carry_{r.id}",
+                "pn": r.part_number, "name": name,
+                "last": close, "out": 0, "in": 0,
+                "ret": 0, "loss": 0, "close": close,
+            })
+
+        # 重新编号
+        for idx, row in enumerate(rows, start=1):
+            row["seq"] = idx
         return rows
+
+def get_ledger_all_records(line, year_month, keyword=""):
+    return get_ledger_records(line, year_month, keyword)
 
 def get_ledger_records_page(line, year_month, keyword="", page=1, size=PAGE_SIZE):
     rows = get_ledger_records(line, year_month, keyword)
@@ -307,7 +338,7 @@ def get_finish_records(page=1, size=PAGE_SIZE):
         cur, total, cur_page, max_page = paginate(rows, page, size)
         return cur, total, cur_page, max_page
 
-# ---- 库位流水重排 ----
+# ---- 库存 ----
 _LOC_RE = re.compile(r'^(.*?)(\d+)$')
 
 def parse_location_prefix(loc: str):
@@ -330,7 +361,6 @@ def renumber_locations(db, line: str):
         for new_idx, (rec, _) in enumerate(items, start=1):
             rec.location = f"{prefix}{new_idx}"
 
-# ---- 库存 ----
 def import_inventory_csv(csv_text):
     rows = parse_csv_rows(csv_text)
     if not rows: raise ValueError("CSV 文件内容为空")

@@ -6,9 +6,9 @@ from nicegui import ui
 def export_to_csv(df: pd.DataFrame, filename: str):
     if not filename.endswith('.csv'):
         filename += '.csv'
-    file_path = os.path.join(tempfile.gettempdir(), filename)
-    df.to_csv(file_path, index=False, encoding='utf-8-sig')
-    ui.download(file_path)
+    # 生成 CSV 字节流（带 BOM，Excel 打开中文不乱码）
+    csv_bytes = df.to_csv(index=False, quoting=1, lineterminator='\n').encode('utf-8-sig')
+    ui.download(csv_bytes, filename)
     ui.notify(f'{filename} 导出成功', type='positive')
 
 def download_template(template_type: str):

@@ -1,19 +1,10 @@
-import sys
-import os
 from nicegui import ui
+
 from pages.ledger_page import render as render_ledger
 from pages.wo_page import render as render_wo
 from pages.finish_page import render as render_finish
 from pages.inventory_page import render as render_inventory
 from pages.part_page import render as render_part
-
-# 修复 PyInstaller --noconsole 模式下 sys.stdout/sys.stderr 为 None 的问题
-if sys.stdout is None or sys.stderr is None:
-    _devnull = open(os.devnull, "w")
-    if sys.stdout is None:
-        sys.stdout = _devnull
-    if sys.stderr is None:
-        sys.stderr = _devnull
 
 @ui.page('/')
 def main_page():
@@ -28,11 +19,12 @@ def main_page():
         content = ui.column().classes("w-full")
 
         def highlight(which):
-            btn_ledger.props("color=primary" if which == "ledger" else "outline")
-            btn_wo.props("color=primary" if which == "wo" else "outline")
-            btn_finish.props("color=primary" if which == "finish" else "outline")
-            btn_inv.props("color=primary" if which == "inv" else "outline")
-            btn_part.props("color=primary" if which == "part" else "outline")
+            # 选中：深色实心；未选中：白底描边
+            btn_ledger.props("color=blue-9 unelevated" if which == "ledger" else "outline color=grey-8")
+            btn_wo.props("color=blue-9 unelevated" if which == "wo" else "outline color=grey-8")
+            btn_finish.props("color=blue-9 unelevated" if which == "finish" else "outline color=grey-8")
+            btn_inv.props("color=blue-9 unelevated" if which == "inv" else "outline color=grey-8")
+            btn_part.props("color=blue-9 unelevated" if which == "part" else "outline color=grey-8")
 
         def switch(which):
             content.clear()

@@ -5,7 +5,7 @@ from core.services import (
     get_db, import_inventory_csv, get_inventory_page,
     get_inventory_details, delete_inventory_and_renumber, verify_delete_password
 )
-from core.models import Inventory
+from core.models import Inventory, Part
 from utils import export_to_csv, download_template
 
 def render():
@@ -26,8 +26,9 @@ def render():
     def switch_line(line):
         state["line"] = line
         state["page"] = 1
-        btn1.props("dense color=primary" if line == "1线" else "outline dense")
-        btn2.props("dense color=primary" if line == "2线" else "outline dense")
+        # 选中：深色实心；未选中：白底描边
+        btn1.props("dense color=blue-9 unelevated" if line == "1线" else "outline dense color=grey-8")
+        btn2.props("dense color=blue-9 unelevated" if line == "2线" else "outline dense color=grey-8")
         load_inv()
 
     def on_search_type(e):

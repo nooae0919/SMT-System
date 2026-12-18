@@ -4,9 +4,11 @@ from nicegui import ui
 import pandas as pd
 
 from core.services import (
-    import_ledger_csv, get_ledger_records_page, get_ledger_details,
-    get_carry_source, get_ledger_records, delete_ledger_details_by_condition
+    get_db, import_ledger_csv, get_ledger_records_page, get_ledger_details,
+    get_carry_source, get_ledger_records, delete_ledger_details_by_condition,
+    prev_year_month, get_ledger_all_records
 )
+from core.models import MaterialLedger
 from utils import export_to_csv, download_template
 
 state = {"line": "1线", "ym": date.today().strftime("%Y-%m"), "page": 1}
@@ -31,8 +33,9 @@ def render():
     def switch_line(line):
         state["line"] = line
         state["page"] = 1
-        btn1.props("dense color=primary" if line == "1线" else "outline dense")
-        btn2.props("dense color=primary" if line == "2线" else "outline dense")
+        # 选中：深色实心；未选中：白底描边
+        btn1.props("dense color=blue-9 unelevated" if line == "1线" else "outline dense color=grey-8")
+        btn2.props("dense color=blue-9 unelevated" if line == "2线" else "outline dense color=grey-8")
         load_ledger()
 
     def show_details(e):
@@ -42,7 +45,9 @@ def render():
             src = get_carry_source(prev_id)
             with ui.dialog() as dlg, ui.card().classes("w-[600px]"):
                 ui.label(f"明细流水 - {e.args['pn']}").classes("text-lg font-bold")
-                ui.label(f"本月尚无导入记录；上月结余承接自 {src.year_month} 期末库存：{src.closing_qty}").classes("text-sm text-gray-600 mt-2")
+                ui.label(
+                    f"本月无收发退损记录；上月结余承接自 {src.year_month} 期末库存：{src.closing_qty}"
+                ).classes("text-sm text-gray-600 mt-2")
                 ui.button("关闭", on_click=dlg.close).props("flat mt-2")
             dlg.open()
             return
@@ -76,7 +81,6 @@ def render():
                 ui.button("退料模板", on_click=lambda: download_template('return')).props("flat dense size=sm color=primary")
 
             status_label = ui.label("").classes("text-sm text-red-500")
-
             input_id = "global_csv_input_ledger"
             event_name = "global_csv_content_ledger"
             ui.add_body_html(f'<input type="file" id="{input_id}" accept=".csv" style="display:none" />')
@@ -161,14 +165,26 @@ def render():
         dlg.open()
 
     def export_ledger():
-        rows = get_ledger_records(state["line"], state["ym"], "")
-        if not rows: return ui.notify("无数据", type="warning")
-        export_rows = [{
-            "序号": r["seq"], "线体名称": r["line_name"], "物料编码": r["pn"], "名称": r["name"],
-            "上月结余": r["last"], "发出数": r["out"], "收入数": r["in"],
-            "总退仓": r["ret"], "总损耗": r["loss"], "库存数量": r["close"],
-        } for r in rows]
-        export_to_csv(pd.DataFrame(export_rows), f"{state['line']}_{state['ym']}_台账.csv")
+        try:
+            rows = get_ledger_all_records(state["line"], state["ym"], "")
+            if not rows:
+                return ui.notify("无数据可导出", type="warning")
+            export_rows = [{
+                "序号": r["seq"],
+                "线体名称": r["line_name"],
+                "物料编码": r["pn"],
+                "名称": r["name"],
+                "上月结余": r["last"],
+                "发出数": r["out"],
+                "收入数": r["in"],
+                "总退仓": r["ret"],
+                "总损耗": r["loss"],
+                "库存数量": r["close"],
+            } for r in rows]
+            df = pd.DataFrame(export_rows)
+            export_to_csv(df, f"{state['line']}_{state['ym']}_台账.csv")
+        except Exception as ex:
+            ui.notify(f"导出失败：{ex}", type="negative")
 
     def open_delete():
         with ui.dialog() as dlg, ui.card().classes("w-[420px]"):
